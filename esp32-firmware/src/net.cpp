@@ -455,28 +455,88 @@ bool NetClient::fetchNwsDailyForecast(float& outHigh, float& outLow, int& outPre
     return true;
 }
 
+static int parseIsoHour(const char* isoStr) {
+    // Expected format: "YYYY-MM-DDTHH:MM:SS-07:00"
+    if (isoStr == nullptr || strlen(isoStr) < 13 || isoStr[10] != 'T') {
+        return -1;
+    }
+    if (!isdigit(isoStr[11]) || !isdigit(isoStr[12])) {
+        return -1;
+    }
+    return (isoStr[11] - '0') * 10 + (isoStr[12] - '0');
+}
+
 bool NetClient::fetchNwsHourlyCurrent(float& outTemp, int& outCode) {
     if (_nwsHourlyUrl.length() == 0) {
         return false;
     }
 
+    // 6 KB holds at least the first 4 hourly periods so we can match the current hour
+    // even if NWS CDN cache is 1 hour behind, and interpolate into the next hour.
     String resp;
-    if (!httpRequest(_nwsHourlyUrl, "GET", "", resp, 8000, 4096)) {
+    if (!httpRequest(_nwsHourlyUrl, "GET", "", resp, 8000, 6144)) {
         return false;
     }
 
-    String p0Str;
-    if (!extractArrayElementJson(resp, "periods", 0, p0Str)) {
+    struct tm timeinfo;
+    bool hasTime = getLocalTime(&timeinfo, 50);
+
+    int curIdx = 0;
+    String curStr;
+    JsonDocument curDoc;
+
+    if (hasTime) {
+        bool matched = false;
+        for (int i = 0; i < 4; ++i) {
+            String candStr;
+            if (!extractArrayElementJson(resp, "periods", i, candStr)) {
+                break;
+            }
+            JsonDocument candDoc;
+            if (deserializeJson(candDoc, candStr) || candDoc["temperature"].isNull()) {
+                continue;
+            }
+            int periodHour = parseIsoHour(candDoc["startTime"] | "");
+            if (periodHour == timeinfo.tm_hour) {
+                curIdx = i;
+                curStr = candStr;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            curIdx = 0;
+            if (!extractArrayElementJson(resp, "periods", 0, curStr)) {
+                return false;
+            }
+        }
+    } else {
+        if (!extractArrayElementJson(resp, "periods", 0, curStr)) {
+            return false;
+        }
+    }
+
+    if (deserializeJson(curDoc, curStr) || curDoc["temperature"].isNull()) {
         return false;
     }
 
-    JsonDocument doc0;
-    if (deserializeJson(doc0, p0Str) || doc0["temperature"].isNull()) {
-        return false;
+    float t0 = convertTempToConfiguredUnit(curDoc["temperature"].as<float>(), curDoc["temperatureUnit"] | "F");
+    outTemp = t0;
+    outCode = nwsToWmoCode(curDoc["shortForecast"] | "", curDoc["icon"] | "");
+
+    // Linearly interpolate toward the next hour using the current minute of the hour
+    if (hasTime) {
+        String nextStr;
+        if (extractArrayElementJson(resp, "periods", curIdx + 1, nextStr)) {
+            JsonDocument nextDoc;
+            if (!deserializeJson(nextDoc, nextStr) && !nextDoc["temperature"].isNull()) {
+                float t1 = convertTempToConfiguredUnit(nextDoc["temperature"].as<float>(), nextDoc["temperatureUnit"] | "F");
+                float frac = (float)timeinfo.tm_min / 60.0f;
+                outTemp = t0 + (t1 - t0) * frac;
+            }
+        }
     }
 
-    outTemp = convertTempToConfiguredUnit(doc0["temperature"].as<float>(), doc0["temperatureUnit"] | "F");
-    outCode = nwsToWmoCode(doc0["shortForecast"] | "", doc0["icon"] | "");
     return true;
 }
 
