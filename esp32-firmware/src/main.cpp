@@ -103,15 +103,7 @@ void loop() {
             break;
 
         case InputEvent::MENU_LONG_PRESS:
-            gNet.updateClock(gState);
-            if (gState.wifiConnected) {
-                gNet.fetchWeather(gState.weather);
-            } else {
-                gState.weather.valid = false;
-                gState.weather.error = true;
-            }
-            gLastWeatherPollMs = millis();
-            gDisplay.renderFull(gState);
+            ESP.restart();
             break;
 
         case InputEvent::EXIT_PRESS:
@@ -158,7 +150,11 @@ void loop() {
     // 3. Check clock every second -> Full refresh at top of the hour, partial refresh on other minutes
     if ((now - gLastClockCheckMs) >= 1000UL) {
         gLastClockCheckMs = now;
+        bool wasConnected = gState.wifiConnected;
         gState.wifiConnected = gNet.ensureWiFi();
+        if (!wasConnected && gState.wifiConnected && (gState.weather.error || !gState.weather.valid)) {
+            gLastWeatherPollMs = now - WEATHER_POLL_INTERVAL_MS;
+        }
         if (gNet.updateClock(gState)) {
             if (gState.lastRenderedMinute == 0) {
                 gDisplay.renderFull(gState);

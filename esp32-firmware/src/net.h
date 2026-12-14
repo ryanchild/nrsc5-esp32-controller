@@ -18,6 +18,7 @@ public:
     bool fetchWeather(WeatherData& outWeather);
 
 private:
+    unsigned long _lastWifiReconnectMs = 0;
     String _nwsForecastUrl;
     String _nwsHourlyUrl;
     String _nwsStationsUrl;

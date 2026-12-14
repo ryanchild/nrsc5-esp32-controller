@@ -23,9 +23,14 @@ void NetClient::begin() {
 
 bool NetClient::ensureWiFi() {
     if (WiFi.status() == WL_CONNECTED) {
+        _lastWifiReconnectMs = 0;
         return true;
     }
-    WiFi.reconnect();
+    unsigned long now = millis();
+    if (_lastWifiReconnectMs == 0 || (now - _lastWifiReconnectMs) >= 30000UL) {
+        _lastWifiReconnectMs = now;
+        WiFi.reconnect();
+    }
     return false;
 }
 

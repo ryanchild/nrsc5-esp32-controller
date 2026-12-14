@@ -333,7 +333,7 @@ void DisplayManager::drawDashboard(const AppState& state) {
     u8g2.setBackgroundColor(GxEPD_BLACK);
 
     u8g2.setCursor(16, FOOTER_Y + 17);
-    u8g2.print("[MENU] Next Station (Hold: Refresh)");
+    u8g2.print("[MENU] Next Station (Hold: Reboot)");
 
     u8g2.setCursor(310, FOOTER_Y + 17);
     u8g2.print("[EXIT] Play / Pause");
